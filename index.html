@@ -65,6 +65,7 @@ label{display:block;margin-top:14px;font-size:13px;color:var(--mu)}
 <div id="bandeau" hidden></div>
 <nav id="onglets"></nav>
 <div class="filtres" id="filtres"></div>
+<div class="filtres" id="tris"></div>
 <div id="grille"></div>
 <p class="vide" id="vide" hidden></p>
 <div class="ligne" style="justify-content:center;margin-top:40px">
@@ -86,7 +87,7 @@ let espace=(location.hash.match(/e=([a-z0-9]{20,})/)||[])[1]||lire('espace',null
 if(!espace) espace=[...crypto.getRandomValues(new Uint8Array(16))].map(b=>b.toString(16).padStart(2,'0')).join('');
 garder('espace',espace); history.replaceState(null,'','#e='+espace);
 let moi=lire('moi',null), items=lire('items_'+espace,{}), attente=lire('attente_'+espace,{});
-let onglet='film', filtre='tout', etat='';
+let onglet='film', filtre='tout', etat='', tri=lire('tri',{par:'ajout',inv:false});
 const autre=()=>NOMS.find(n=>n!==moi);
 const sauver=()=>{garder('items_'+espace,items);garder('attente_'+espace,attente)};
 
@@ -150,12 +151,26 @@ const ajoutePar=it=>it.par===moi?'Ajouté par toi':'Ajouté par '+it.par;
 const tous=()=>Object.values(items).filter(i=>i.id!=='_config'&&!i.supprime);
 const passe=(i,f)=>f==='tout'||(f==='voir'?!NOMS.every(n=>vu(i,n)):vu(i,f));
 
+const TRIS=[['ajout','Ajout'],['titre','Titre'],['annee','Année'],['duree','Durée']];
+const nomTri=i=>String(i.titre).replace(/^(le |la |les |l['’])/i,'');
+function trier(l,par){
+  const sens=tri.inv?-1:1, recent=(a,b)=>b.ajout-a.ajout;
+  return l.sort((a,b)=>{
+    if(par==='ajout') return recent(a,b)*sens;
+    if(par==='titre') return nomTri(a).localeCompare(nomTri(b),'fr',{numeric:true,sensitivity:'base'})*sens;
+    const x=+a[par]||0, y=+b[par]||0;
+    if(!x||!y) return x?-1:y?1:recent(a,b);
+    return (par==='annee'?y-x:x-y)*sens||recent(a,b);
+  });
+}
 function dessiner(){
   if(!moi) return;
   $('#bandeau').hidden=!etat; $('#bandeau').textContent=etat;
   $('#onglets').innerHTML=[['film','Films'],['serie','Séries']].map(([v,l])=>`<button data-o="${v}" aria-pressed="${onglet===v}">${l} (${tous().filter(i=>i.type===v).length})</button>`).join('');
   $('#filtres').innerHTML=[['tout','Tout'],['voir','À voir'],...NOMS.map(n=>[n,'Vu par '+n])].map(([v,l])=>`<button data-f="${v}" aria-pressed="${filtre===v}">${l}</button>`).join('');
-  const l=tous().filter(i=>i.type===onglet&&passe(i,filtre)).sort((a,b)=>b.ajout-a.ajout);
+  const par=tri.par==='duree'&&onglet==='serie'?'ajout':tri.par;
+  $('#tris').innerHTML='<span class="mu" style="align-self:center">Trier :</span>'+TRIS.filter(([v])=>v!=='duree'||onglet==='film').map(([v,l])=>`<button data-t="${v}" aria-pressed="${par===v}">${l}${par===v?((v==='titre'||v==='duree')!==tri.inv?' ↑':' ↓'):''}</button>`).join('');
+  const l=trier(tous().filter(i=>i.type===onglet&&passe(i,filtre)),par);
   const html=l.map(i=>`<button class="carte" data-id="${esc(i.id)}">${affiche(i)}<div><div class="titre">${esc(i.titre)}</div><div class="mu">${esc([duree(i.type==='film'&&i.duree),i.type==='serie'&&i.saisons?i.saisons+' saison'+(i.saisons>1?'s':''):'',i.annee].filter(Boolean).join(' · '))}</div><div class="mu">${esc(mentions(i))}</div>${progression(i)?`<div class="mu">${esc(progression(i))}</div>`:''}${i.commentaire?`<div>« ${esc(i.commentaire)} »</div>`:''}</div></button>`).join('');
   if($('#grille').dataset.html!==html){$('#grille').innerHTML=html;$('#grille').dataset.html=html}
   $('#vide').hidden=l.length>0; $('#vide').textContent='Rien ici pour le moment.';
@@ -280,6 +295,7 @@ $('#partager').onclick=async()=>{
 $('#ajouter').onclick=ajout;
 $('#onglets').onclick=e=>{const b=e.target.closest('[data-o]');if(b){onglet=b.dataset.o;dessiner()}};
 $('#filtres').onclick=e=>{const b=e.target.closest('[data-f]');if(b){filtre=b.dataset.f;dessiner()}};
+$('#tris').onclick=e=>{const b=e.target.closest('[data-t]');if(!b)return;const v=b.dataset.t, actuel=tri.par==='duree'&&onglet==='serie'?'ajout':tri.par;tri={par:v,inv:v===actuel?!tri.inv:false};garder('tri',tri);dessiner()};
 $('#grille').onclick=e=>{const b=e.target.closest('[data-id]');if(b)fiche(b.dataset.id)};
 addEventListener('hashchange',()=>location.reload());
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)synchro()});
